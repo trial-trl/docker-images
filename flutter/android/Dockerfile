@@ -1,120 +1,68 @@
-FROM plugfox/flutter:3.19.2-android
+# Flutter for the Android and web builds of the CI (Earthfile of the projects):
+# Debian (the Flutter SDK needs glibc), JDK 17, the Android SDK and NDK of the
+# Flutter version, Node (commitlint, semantic-release) and Ruby (fastlane).
+# Tag: <flutter>-android<sdk>-jdk<J>-node<V>-ruby<R>
+FROM debian:bookworm-slim
 
-ENV PATH="$PATH":"/root/.pub-cache/bin"
-RUN dart pub global activate fvm \
-    && fvm --version
+ENV LANG=C.UTF-8 \
+    DEBIAN_FRONTEND=noninteractive
 
-ENV NODE_VERSION 16.20.0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl git unzip xz-utils zip jq file \
+        openjdk-17-jdk-headless \
+        ruby-full build-essential \
+    && rm -rf /var/lib/apt/lists/* \
+    && echo 'gem: --no-document' > /etc/gemrc \
+    && gem install bundler \
+    && bundle config --global silence_root_warning 1
 
-RUN addgroup -g 1000 node \
-    && adduser -u 1000 -G node -s /bin/sh -D node \
-    && apk add --no-cache \
-        libstdc++ \
-    && apk add --no-cache --virtual .build-deps \
-        curl \
-    && ARCH= && alpineArch="$(apk --print-arch)" \
-      && case "${alpineArch##*-}" in \
-        x86_64) \
-          ARCH='x64' \
-          CHECKSUM="b3f80fe7d0f1af6fe25ffedc7237ca519965d08fc800eab29cf45cd5b90cdb26" \
-          ;; \
-        *) ;; \
-      esac \
-  && if [ -n "${CHECKSUM}" ]; then \
-    set -eu; \
-    curl -fsSLO --compressed "https://unofficial-builds.nodejs.org/download/release/v$NODE_VERSION/node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz"; \
-    echo "$CHECKSUM  node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz" | sha256sum -c - \
-      && tar -xJf "node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz" -C /usr/local --strip-components=1 --no-same-owner \
-      && ln -s /usr/local/bin/node /usr/local/bin/nodejs; \
-  else \
-    echo "Building from source" \
-    # backup build
-    && apk add --no-cache --virtual .build-deps-full \
-        binutils-gold \
-        g++ \
-        gcc \
-        gnupg \
-        libgcc \
-        linux-headers \
-        make \
-        python3 \
-    # gpg keys listed at https://github.com/nodejs/node#release-keys
-    && for key in \
-      4ED778F539E3634C779C87C6D7062848A1AB005C \
-      141F07595B7B3FFE74309A937405533BE57C7D57 \
-      74F12602B6F1C4E913FAA37AD3A89613643B6201 \
-      61FC681DFB92A079F1685E77973F295594EC4689 \
-      8FCCA13FEF1D0C2E91008E09770F7A9A5AE15600 \
-      C4F0DFFF4E8C1A8236409D08E73BC641CC11F4C8 \
-      890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4 \
-      C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C \
-      108F52B48DB57BB0CC439B2997B01419BD92F80A \
-    ; do \
-      gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$key" || \
-      gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key" ; \
-    done \
-    && curl -fsSLO --compressed "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION.tar.xz" \
-    && curl -fsSLO --compressed "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt.asc" \
-    && gpg --batch --decrypt --output SHASUMS256.txt SHASUMS256.txt.asc \
-    && grep " node-v$NODE_VERSION.tar.xz\$" SHASUMS256.txt | sha256sum -c - \
-    && tar -xf "node-v$NODE_VERSION.tar.xz" \
-    && cd "node-v$NODE_VERSION" \
-    && ./configure \
-    && make -j$(getconf _NPROCESSORS_ONLN) V= \
-    && make install \
-    && apk del .build-deps-full \
-    && cd .. \
-    && rm -Rf "node-v$NODE_VERSION" \
-    && rm "node-v$NODE_VERSION.tar.xz" SHASUMS256.txt.asc SHASUMS256.txt; \
-  fi \
-  && rm -f "node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz" \
-  && apk del .build-deps \
-  # smoke tests
-  && node --version \
-  && npm --version \ 
-  # add basic tools missing in alpine
-  && apk add --no-cache git \
-  # install pm2
-  && npm install pm2 -g
+# Node with the checksum of the official SHASUMS256.txt
+ENV NODE_VERSION=24.15.0
+RUN CHECKSUM="472655581fb851559730c48763e0c9d3bc25975c59d518003fc0849d3e4ba0f6" \
+    && curl -fsSLO --compressed "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" \
+    && echo "$CHECKSUM  node-v$NODE_VERSION-linux-x64.tar.xz" | sha256sum -c - \
+    && tar -xJf "node-v$NODE_VERSION-linux-x64.tar.xz" -C /usr/local --strip-components=1 --no-same-owner \
+    && rm "node-v$NODE_VERSION-linux-x64.tar.xz" \
+    && corepack enable \
+    && node --version && npm --version
 
-ENV YARN_VERSION 1.22.19
+# Android SDK: the platform, build tools and NDK of the Flutter version
+# (FlutterExtension.kt: compileSdkVersion, ndkVersion)
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk
+ENV PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+ARG ANDROID_CMDLINE_TOOLS_VERSION=16111833
+ARG ANDROID_PLATFORM_VERSION=36
+ARG ANDROID_BUILD_TOOLS_VERSION=36.0.0
+ARG ANDROID_NDK_VERSION=28.2.13676358
+RUN mkdir -p $ANDROID_HOME/cmdline-tools \
+    && curl -fsSL -o /tmp/cmdline-tools.zip \
+        "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip" \
+    && unzip -q /tmp/cmdline-tools.zip -d /tmp \
+    && mv /tmp/cmdline-tools $ANDROID_HOME/cmdline-tools/latest \
+    && rm /tmp/cmdline-tools.zip \
+    && yes | sdkmanager --licenses > /dev/null \
+    && sdkmanager --install "platform-tools" \
+        "platforms;android-$ANDROID_PLATFORM_VERSION" \
+        "build-tools;$ANDROID_BUILD_TOOLS_VERSION" \
+        "ndk;$ANDROID_NDK_VERSION" > /dev/null
 
-RUN apk add --no-cache --virtual .build-deps-yarn curl gnupg tar \
-  && for key in \
-    6A010C5166006599AA17F08146C2130DFD2497F5 \
-  ; do \
-    gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$key" || \
-    gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key" ; \
-  done \
-  && curl -fsSLO --compressed "https://yarnpkg.com/downloads/$YARN_VERSION/yarn-v$YARN_VERSION.tar.gz" \
-  && curl -fsSLO --compressed "https://yarnpkg.com/downloads/$YARN_VERSION/yarn-v$YARN_VERSION.tar.gz.asc" \
-  && gpg --batch --verify yarn-v$YARN_VERSION.tar.gz.asc yarn-v$YARN_VERSION.tar.gz \
-  && mkdir -p /opt \
-  && tar -xzf yarn-v$YARN_VERSION.tar.gz -C /opt/ \
-  && ln -s /opt/yarn-v$YARN_VERSION/bin/yarn /usr/local/bin/yarn \
-  && ln -s /opt/yarn-v$YARN_VERSION/bin/yarnpkg /usr/local/bin/yarnpkg \
-  && rm yarn-v$YARN_VERSION.tar.gz.asc yarn-v$YARN_VERSION.tar.gz \
-  && apk del .build-deps-yarn \
-  # smoke test
-  && yarn --version
+# Flutter from the official archive, with the checksum of releases_linux.json
+ENV FLUTTER_VERSION=3.50.3
+ENV FLUTTER_HOME=/opt/flutter
+ENV PATH=$FLUTTER_HOME/bin:$FLUTTER_HOME/bin/cache/dart-sdk/bin:/root/.pub-cache/bin:$PATH
+RUN CHECKSUM="2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce" \
+    && curl -fsSL -o /tmp/flutter.tar.xz \
+        "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    && echo "$CHECKSUM  /tmp/flutter.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/flutter.tar.xz -C /opt \
+    && rm /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory '*' \
+    && flutter config --no-analytics --no-cli-animations \
+    && dart --disable-analytics \
+    && flutter precache --android --web --no-ios --no-linux --no-macos --no-windows \
+    && flutter --version
 
-RUN corepack enable
-
-# Install Ruby based on https://github.com/DannyBen/docker-alpine-ruby/blob/master/Dockerfile
-ENV BUILD_PACKAGES bash curl curl-dev ruby-dev build-base
-ENV RUBY_PACKAGES \
-  ruby ruby-io-console ruby-irb \
-  ruby-json ruby-etc ruby-bigdecimal ruby-rdoc \
-  libffi-dev zlib-dev
-ENV TERM=linux
-ENV PS1 "\n\n>> ruby \W \$ "
-
-RUN apk --no-cache add $BUILD_PACKAGES $RUBY_PACKAGES
-
-RUN echo 'gem: --no-document' > /etc/gemrc && \
-    gem install bundler
-
-RUN bundle config --global silence_root_warning 1
-
-SHELL [ "/bin/bash", "-c" ]
 CMD [ "flutter", "doctor" ]

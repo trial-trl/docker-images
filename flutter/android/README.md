@@ -3,8 +3,8 @@
 Image based on Debian, for the Android and web builds of the Flutter projects
 of the TRIAL in the CI (Earthfile).
 
-Tag: `mlsm/flutter:<flutter>-android<sdk>-jdk<J>-node<V>-ruby<R>`, today
-`mlsm/flutter:3.50.3-android36-jdk17-node24.15.0-ruby3.1`.
+Tag: `mlsm/flutter:<flutter>-android<sdk>-jdk<J>-node<V>-ruby<R>-chrome<C>`,
+today `mlsm/flutter:3.50.3-android36-jdk17-node24.15.0-ruby3.1-chrome159`.
 
 Uses:
 
@@ -17,7 +17,13 @@ Uses:
 - OpenJDK 17,
 - [Node.js v24.15.0](https://nodejs.org/en/blog/release/v24.15.0) with the
   checksum of the official `SHASUMS256.txt`, and Corepack enabled,
-- Ruby 3.1 and Bundler (fastlane).
+- Ruby 3.1 and Bundler (fastlane, from the Gemfile of each project),
+- [Chrome for Testing 159.0.8154.112](https://googlechromelabs.github.io/chrome-for-testing/)
+  with the chromedriver of the same version (`google-chrome` and
+  `chromedriver` in the `PATH`, `CHROME_EXECUTABLE` set): screenshots of the
+  web build and tests on the web. Flutter web needs WebGL: with no GPU in the
+  container, Chrome draws on the CPU.
 
-The older tags of `mlsm/flutter` (`3.19.2-android-16node-3.1ruby`, based on
-plugfox/flutter) stay published for the projects that still use them.
+The older tags of `mlsm/flutter` (`3.50.3-android36-jdk17-node24.15.0-ruby3.1`,
+without Chrome, and `3.19.2-android-16node-3.1ruby`, based on plugfox/flutter)
+stay published for the projects that still use them.

@@ -1,7 +1,8 @@
 # Flutter for the Android and web builds of the CI (Earthfile of the projects):
 # Debian (the Flutter SDK needs glibc), JDK 17, the Android SDK and NDK of the
-# Flutter version, Node (commitlint, semantic-release) and Ruby (fastlane).
-# Tag: <flutter>-android<sdk>-jdk<J>-node<V>-ruby<R>
+# Flutter version, Node (commitlint, semantic-release), Ruby (fastlane) and
+# Chrome with its chromedriver (integration_test on the web, screenshots).
+# Tag: <flutter>-android<sdk>-jdk<J>-node<V>-ruby<R>-chrome<C>
 FROM debian:bookworm-slim
 
 ENV LANG=C.UTF-8 \
@@ -64,5 +65,25 @@ RUN CHECKSUM="2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce" 
     && dart --disable-analytics \
     && flutter precache --android --web --no-ios --no-linux --no-macos --no-windows \
     && flutter --version
+
+# Chrome for Testing: Chrome and chromedriver of the same pinned version
+# (https://googlechromelabs.github.io/chrome-for-testing), with the libraries
+# its deb.deps lists. `flutter drive -d web-server` talks to the chromedriver
+ENV CHROME_VERSION=159.0.8154.112
+RUN base="https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64" \
+    && curl -fsSL -o /tmp/chrome.zip "$base/chrome-linux64.zip" \
+    && curl -fsSL -o /tmp/chromedriver.zip "$base/chromedriver-linux64.zip" \
+    && unzip -q /tmp/chrome.zip -d /opt \
+    && unzip -q /tmp/chromedriver.zip -d /opt \
+    && rm /tmp/chrome.zip /tmp/chromedriver.zip \
+    && apt-get update \
+    && sed -E 's/ *\(.*\)//; s/ *\|.*//' /opt/chrome-linux64/deb.deps \
+        | xargs apt-get install -y --no-install-recommends fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -s /opt/chrome-linux64/chrome /usr/local/bin/google-chrome \
+    && ln -s /opt/chromedriver-linux64/chromedriver /usr/local/bin/chromedriver \
+    && google-chrome --version \
+    && chromedriver --version
+ENV CHROME_EXECUTABLE=/usr/local/bin/google-chrome
 
 CMD [ "flutter", "doctor" ]
